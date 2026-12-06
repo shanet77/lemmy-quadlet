@@ -1,0 +1,7 @@
+{{ lemmy_domain }} {
+{% if lemmy_proxy_mode == 'socket' %}
+	reverse_proxy unix/{{ lemmy_socket_dir }}/proxy.sock
+{% else %}
+	reverse_proxy {{ lemmy_http_bind }}
+{% endif %}
+}

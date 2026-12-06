@@ -1,0 +1,71 @@
+---
+- name: Validate settings
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Check a backup was chosen
+  ansible.builtin.assert:
+    that: lemmy_restore_from | length > 0
+    fail_msg: Pass the backup to restore, for example -e lemmy_restore_from=20261206T120000Z (a folder in ~{{ lemmy_user }}/backups)
+    quiet: true
+
+- name: Restore Lemmy
+  environment: "{{ lemmy_user_env }}"
+  vars:
+    lemmy_restore_dir: "{{ lemmy_backups_dir }}/{{ lemmy_restore_from }}"
+  block:
+    - name: Look for the backup files
+      ansible.builtin.stat:
+        path: "{{ lemmy_restore_dir }}/{{ item }}"
+      loop:
+        - lemmy.dump
+        - pictrs-data.tar
+      register: lemmy_restore_files
+
+    - name: Check the backup files exist
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "{{ item.invocation.module_args.path }} not found"
+        quiet: true
+      loop: "{{ lemmy_restore_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stop everything except postgres
+      ansible.builtin.systemd_service:
+        name: "{{ item }}.service"
+        scope: user
+        state: stopped
+      loop: "{{ lemmy_services | reject('equalto', 'lemmy-postgres') | reverse | list }}"
+
+    - name: Make sure postgres is running
+      ansible.builtin.systemd_service:
+        name: lemmy-postgres.service
+        scope: user
+        state: started
+
+    - name: Copy the dump into the container
+      ansible.builtin.command:
+        argv: [podman, cp, "{{ lemmy_restore_dir }}/lemmy.dump", lemmy-postgres:/tmp/lemmy.dump]
+      changed_when: true
+
+    - name: Restore the database
+      ansible.builtin.command:
+        argv: [podman, exec, lemmy-postgres, pg_restore, -U, lemmy, -d, lemmy, --clean, --if-exists, /tmp/lemmy.dump]
+      changed_when: true
+
+    - name: Remove the dump from the container
+      ansible.builtin.command:
+        argv: [podman, exec, lemmy-postgres, rm, -f, /tmp/lemmy.dump]
+      changed_when: true
+
+    - name: Restore the pict-rs volume
+      ansible.builtin.command:
+        argv: [podman, volume, import, lemmy-pictrs-data, "{{ lemmy_restore_dir }}/pictrs-data.tar"]
+      changed_when: true
+
+    - name: Start every service
+      ansible.builtin.systemd_service:
+        name: "{{ item }}.service"
+        scope: user
+        state: started
+      loop: "{{ lemmy_services }}"

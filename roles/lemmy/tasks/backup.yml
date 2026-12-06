@@ -1,0 +1,9 @@
+---
+- name: Validate settings
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Back up Lemmy
+  environment: "{{ lemmy_user_env }}"
+  block:
+    - name: Run the backup
+      ansible.builtin.import_tasks: backup_steps.yml

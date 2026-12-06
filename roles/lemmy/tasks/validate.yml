@@ -1,0 +1,54 @@
+---
+- name: Check the domain
+  ansible.builtin.assert:
+    that: lemmy_domain is match('^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$')
+    fail_msg: lemmy_domain must be a lowercase hostname, got '{{ lemmy_domain }}'
+    quiet: true
+
+- name: Check the domain is not the example value
+  ansible.builtin.assert:
+    that: lemmy_domain != 'lemmy.example.com' or lemmy_allow_example_domain | bool
+    fail_msg: lemmy_domain is still lemmy.example.com, set it in inventory/host_vars/<host>/vars.yml
+    quiet: true
+
+- name: Check the admin username
+  ansible.builtin.assert:
+    that: lemmy_admin_user is match('^[A-Za-z0-9_]{3,20}$')
+    fail_msg: lemmy_admin_user must be 3-20 letters, digits or underscores
+    quiet: true
+
+- name: Check the site name
+  ansible.builtin.assert:
+    that: lemmy_site_name is match('^[^"\\\\]{1,20}$')
+    fail_msg: lemmy_site_name must be 1-20 characters without quotes or backslashes, got '{{ lemmy_site_name }}'
+    quiet: true
+
+- name: Check the unix user name
+  ansible.builtin.assert:
+    that: lemmy_user is match('^[a-z_][a-z0-9_-]*$')
+    fail_msg: lemmy_user is not a valid user name
+    quiet: true
+
+- name: Check the socket directory
+  ansible.builtin.assert:
+    that: lemmy_socket_dir is match('^/[A-Za-z0-9._/-]+$')
+    fail_msg: lemmy_socket_dir must be an absolute path
+    quiet: true
+
+- name: Check the HTTP bind address
+  ansible.builtin.assert:
+    that: lemmy_http_bind is match('^[0-9a-fA-F.:]+:[0-9]{1,5}$')
+    fail_msg: lemmy_http_bind must look like 127.0.0.1:8536
+    quiet: true
+
+- name: Check the DNS resolver
+  ansible.builtin.assert:
+    that: lemmy_dns_resolver is match('^[0-9]{1,3}(\.[0-9]{1,3}){3}$')
+    fail_msg: lemmy_dns_resolver must be an IPv4 address
+    quiet: true
+
+- name: Check the backup count
+  ansible.builtin.assert:
+    that: lemmy_backup_keep | int >= 0
+    fail_msg: lemmy_backup_keep must be 0 or more
+    quiet: true

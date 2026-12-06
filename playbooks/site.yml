@@ -1,0 +1,19 @@
+---
+- name: Prepare the host
+  hosts: lemmy
+  become: true
+  tasks:
+    - name: Set up the service user, firewall and lingering
+      ansible.builtin.import_role:
+        name: lemmy
+        tasks_from: host
+
+- name: Deploy Lemmy
+  hosts: lemmy
+  become: true
+  become_user: "{{ lemmy_user }}"
+  tasks:
+    - name: Install and start the containers
+      ansible.builtin.import_role:
+        name: lemmy
+        tasks_from: app

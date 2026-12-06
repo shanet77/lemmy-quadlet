@@ -1,0 +1,13 @@
+---
+- name: Render every template on this machine
+  hosts: lemmy
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  tasks:
+    - name: Render the templates into the build directory
+      ansible.builtin.import_role:
+        name: lemmy
+        tasks_from: render

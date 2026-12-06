@@ -1,0 +1,93 @@
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        mode:
+          - socket
+          - port
+    env:
+      BUILD: ${{ github.workspace }}/build/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ansible
+        run: |
+          pipx install ansible-core
+          pipx install ansible-lint
+          ansible-galaxy collection install -r requirements.yml
+
+      - name: Lint
+        run: ansible-lint
+
+      - name: Render
+        run: |
+          if [ -f inventory/hosts ]; then
+            ansible-playbook playbooks/render.yml \
+              -e lemmy_proxy_mode=${{ matrix.mode }} -e lemmy_build_dir="$BUILD"
+          else
+            ansible-playbook -i examples/hosts playbooks/render.yml \
+              -e @examples/vars.yml -e lemmy_allow_example_domain=true \
+              -e lemmy_proxy_mode=${{ matrix.mode }} -e lemmy_build_dir="$BUILD"
+          fi
+
+      - name: Validate quadlet units
+        run: |
+          docker run --rm \
+            -v "$BUILD/quadlet:/units:ro" \
+            -e QUADLET_UNIT_DIRS=/units \
+            quay.io/podman/stable:latest \
+            /usr/libexec/podman/quadlet -dryrun -user >/dev/null
+
+      - name: Validate Caddyfile
+        run: |
+          docker run --rm \
+            -v "$BUILD/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            "$(sed -n 's/^Image=//p' "$BUILD/quadlet/lemmy-proxy.container")" \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Validate nftables rules
+        run: |
+          docker run --rm --cap-add NET_ADMIN \
+            -e LEMMY_USER="$(sed -n 's/.*meta skuid != "\([^"]*\)".*/\1/p' "$BUILD/root/lemmy-egress.nft")" \
+            -v "$BUILD/root/lemmy-egress.nft:/rules.nft:ro" \
+            docker.io/library/alpine:3 \
+            sh -c 'apk add --no-cache nftables >/dev/null && adduser -D -H "$LEMMY_USER" && nft -c -f /rules.nft'
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.LEMMY_DEPLOY == 'true'
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ansible
+        run: |
+          pipx install ansible-core
+          ansible-galaxy collection install -r requirements.yml
+
+      - name: Configure SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY:?set the DEPLOY_SSH_KEY secret}" > ~/.ssh/deploy_key
+          printf '%s\n' "${DEPLOY_KNOWN_HOSTS:?set the DEPLOY_KNOWN_HOSTS secret}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key
+
+      - name: Deploy
+        run: ansible-playbook playbooks/deploy.yml --private-key ~/.ssh/deploy_key

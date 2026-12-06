@@ -1,0 +1,10 @@
+---
+- name: Test the egress firewall
+  hosts: lemmy
+  become: true
+  become_user: "{{ lemmy_user }}"
+  tasks:
+    - name: Probe both podman networks
+      ansible.builtin.import_role:
+        name: lemmy
+        tasks_from: egress_test

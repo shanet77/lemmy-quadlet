@@ -1,0 +1,47 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+	servers {
+{% if lemmy_proxy_mode == 'socket' %}
+		trusted_proxies_unix
+{% else %}
+		trusted_proxies static private_ranges
+{% endif %}
+	}
+}
+
+{% if lemmy_proxy_mode == 'socket' %}
+http:// {
+	bind unix//sock/proxy.sock|0666
+{% else %}
+http://:8080 {
+{% endif %}
+
+	request_body {
+		max_size 20MB
+	}
+
+	@backend path /api/* /pictrs/* /feeds/* /nodeinfo/* /.well-known/* /version /sitemap.xml
+	@activitypub {
+		method GET HEAD
+		header_regexp Accept application/(activity|ld)\+json
+	}
+	@write not method GET HEAD
+
+	handle /.well-known/security.txt {
+		reverse_proxy lemmy-ui:1234
+	}
+	handle @backend {
+		reverse_proxy lemmy:8536
+	}
+	handle @activitypub {
+		reverse_proxy lemmy:8536
+	}
+	handle @write {
+		reverse_proxy lemmy:8536
+	}
+	handle {
+		reverse_proxy lemmy-ui:1234
+	}
+}

@@ -1,0 +1,141 @@
+---
+- name: Validate settings
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Deploy the containers
+  environment: "{{ lemmy_user_env }}"
+  block:
+    - name: Create the app and unit directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - "{{ lemmy_app_dir }}"
+        - "{{ lemmy_unit_dir }}"
+
+    - name: Inspect the existing containers
+      containers.podman.podman_container_info:
+      register: lemmy_existing
+
+    - name: Detect an image change
+      ansible.builtin.set_fact:
+        lemmy_upgrading: >-
+          {{ lemmy_existing.containers
+             | selectattr('Name', 'in', lemmy_services)
+             | map(attribute='ImageName')
+             | difference(lemmy_images)
+             | length > 0 }}
+
+    - name: Back up before changing images
+      ansible.builtin.import_tasks: backup_steps.yml
+      when: lemmy_upgrading
+
+    - name: Find the installed units
+      ansible.builtin.find:
+        paths: "{{ lemmy_unit_dir }}"
+        patterns: lemmy*
+      register: lemmy_installed_units
+
+    - name: List units that are no longer in the role
+      ansible.builtin.set_fact:
+        lemmy_stale_units: "{{ lemmy_installed_units.files | map(attribute='path') | map('basename') | difference(lemmy_unit_names) }}"
+
+    - name: Stop containers whose units were removed
+      ansible.builtin.systemd_service:
+        name: "{{ item | splitext | first }}.service"
+        scope: user
+        state: stopped
+      loop: "{{ lemmy_stale_units | select('match', '.*\\.container$') }}"
+
+    - name: Remove units that are no longer in the role
+      ansible.builtin.file:
+        path: "{{ lemmy_unit_dir }}/{{ item }}"
+        state: absent
+      loop: "{{ lemmy_stale_units }}"
+
+    - name: Install the quadlet units
+      ansible.builtin.template:
+        src: "{{ item }}"
+        dest: "{{ lemmy_unit_dir }}/{{ item | basename | regex_replace('\\.j2$', '') }}"
+        mode: "0644"
+      loop: "{{ lemmy_quadlet_templates }}"
+      loop_control:
+        label: "{{ item | basename }}"
+      register: lemmy_quadlets
+
+    - name: Install the internal proxy config
+      ansible.builtin.template:
+        src: proxy/Caddyfile.j2
+        dest: "{{ lemmy_app_dir }}/Caddyfile"
+        mode: "0644"
+      register: lemmy_caddyfile
+
+    - name: Create missing secrets
+      containers.podman.podman_secret:
+        name: "{{ item }}"
+        data: "{{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_letters', 'digits'], length=40) }}"
+        skip_existing: true
+      loop: "{{ lemmy_secret_names }}"
+      no_log: true
+
+    - name: Read the secrets
+      ansible.builtin.command:
+        argv: [podman, secret, inspect, --showsecret, --format, "{% raw %}{{.SecretData}}{% endraw %}", "{{ item }}"]
+      loop: "{{ lemmy_secret_names }}"
+      register: lemmy_secret_values
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Collect the secrets
+      ansible.builtin.set_fact:
+        lemmy_secrets: "{{ lemmy_secret_values.results | items2dict(key_name='item', value_name='stdout') }}"
+      no_log: true
+
+    - name: Install the backend config
+      ansible.builtin.template:
+        src: lemmy/config.hjson.j2
+        dest: "{{ lemmy_app_dir }}/config.hjson"
+        mode: "0644"
+      register: lemmy_config
+      no_log: true
+      diff: false
+
+    - name: Pull the images
+      containers.podman.podman_image:
+        name: "{{ item }}"
+      loop: "{{ lemmy_images }}"
+
+    - name: Reload the user's systemd units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+        scope: user
+
+    - name: Restart services whose config changed
+      ansible.builtin.systemd_service:
+        name: "{{ item }}.service"
+        scope: user
+        state: restarted
+      loop: "{{ lemmy_services }}"
+      when: >-
+        lemmy_quadlets is changed
+        or (item == 'lemmy' and lemmy_config is changed)
+        or (item == 'lemmy-proxy' and lemmy_caddyfile is changed)
+
+    - name: Start every service
+      ansible.builtin.systemd_service:
+        name: "{{ item }}.service"
+        scope: user
+        state: started
+      loop: "{{ lemmy_services }}"
+
+- name: Write the edge proxy examples
+  ansible.builtin.import_tasks: edge_examples.yml
+
+- name: Show how to log in
+  ansible.builtin.debug:
+    msg:
+      - "Admin user: {{ lemmy_admin_user }}"
+      - "Admin password: sudo -iu {{ lemmy_user }} podman secret inspect --showsecret --format '{% raw %}{{.SecretData}}{% endraw %}' lemmy-admin-password"
+      - "Edge proxy examples: {{ lemmy_build_dir }}/edge/"

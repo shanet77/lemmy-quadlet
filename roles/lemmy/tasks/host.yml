@@ -1,0 +1,131 @@
+---
+- name: Validate settings
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Install podman, nftables and acl
+  ansible.builtin.package:
+    name:
+      - podman
+      - nftables
+      - acl
+    state: present
+
+- name: Read the podman version
+  ansible.builtin.command:
+    argv: [podman, version, --format, "{% raw %}{{.Client.Version}}{% endraw %}"]
+  register: lemmy_podman_version
+  changed_when: false
+  check_mode: false
+
+- name: Check podman is new enough
+  ansible.builtin.assert:
+    that: lemmy_podman_version.stdout is version('5.0', '>=')
+    fail_msg: podman 5.0 or newer is required, found {{ lemmy_podman_version.stdout }}
+    quiet: true
+
+- name: Create the service user
+  ansible.builtin.user:
+    name: "{{ lemmy_user }}"
+    shell: /bin/bash
+    create_home: true
+    password_lock: true
+
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ lemmy_user }}"
+
+- name: Remember the service user's uid and home
+  ansible.builtin.set_fact:
+    lemmy_uid: "{{ ansible_facts.getent_passwd[lemmy_user][1] }}"
+    lemmy_home: "{{ ansible_facts.getent_passwd[lemmy_user][4] }}"
+
+- name: Read the subordinate id files
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - /etc/subuid
+    - /etc/subgid
+  register: lemmy_subid_files
+
+- name: Check the service user has subordinate id ranges
+  ansible.builtin.assert:
+    that: (item.content | b64decode) is search('(?m)^' ~ lemmy_user ~ ':')
+    fail_msg: >-
+      {{ item.item }} has no range for {{ lemmy_user }}. Add one, for example with
+      usermod --add-subuids 524288-589823 --add-subgids 524288-589823 {{ lemmy_user }}
+    quiet: true
+  loop: "{{ lemmy_subid_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Restrict the home directory
+  ansible.builtin.file:
+    path: "{{ lemmy_home }}"
+    state: directory
+    mode: "0750"
+
+- name: Install the egress firewall rules
+  ansible.builtin.template:
+    src: root/lemmy-egress.nft.j2
+    dest: /etc/lemmy-egress.nft
+    mode: "0644"
+    validate: nft -c -f %s
+  register: lemmy_egress_rules
+
+- name: Install the egress firewall unit
+  ansible.builtin.template:
+    src: root/lemmy-egress.service.j2
+    dest: /etc/systemd/system/lemmy-egress.service
+    mode: "0644"
+  register: lemmy_egress_unit
+
+- name: Enable the egress firewall
+  ansible.builtin.systemd_service:
+    name: lemmy-egress.service
+    enabled: true
+    state: "{{ 'restarted' if lemmy_egress_rules is changed or lemmy_egress_unit is changed else 'started' }}"
+    daemon_reload: "{{ lemmy_egress_unit is changed }}"
+
+- name: Let the service user's containers run without a login
+  ansible.builtin.command:
+    cmd: loginctl enable-linger {{ lemmy_user }}
+    creates: /var/lib/systemd/linger/{{ lemmy_user }}
+
+- name: Wait for the service user's session bus
+  ansible.builtin.wait_for:
+    path: /run/user/{{ lemmy_uid }}/bus
+    timeout: 30
+
+- name: Create the socket directory
+  ansible.builtin.file:
+    path: "{{ lemmy_socket_dir }}"
+    state: directory
+    owner: "{{ lemmy_user }}"
+    group: "{{ lemmy_user }}"
+    mode: "0755"
+  when: lemmy_proxy_mode == 'socket'
+
+- name: Create the SSH directory for deploy keys
+  ansible.builtin.file:
+    path: "{{ lemmy_home }}/.ssh"
+    state: directory
+    owner: "{{ lemmy_user }}"
+    group: "{{ lemmy_user }}"
+    mode: "0700"
+  when: lemmy_deploy_ssh_keys | length > 0
+
+- name: Install the deploy keys
+  ansible.builtin.copy:
+    content: "{{ lemmy_deploy_ssh_keys | join('\n') }}\n"
+    dest: "{{ lemmy_home }}/.ssh/authorized_keys"
+    owner: "{{ lemmy_user }}"
+    group: "{{ lemmy_user }}"
+    mode: "0600"
+  when: lemmy_deploy_ssh_keys | length > 0
+
+- name: Remove the deploy keys
+  ansible.builtin.file:
+    path: "{{ lemmy_home }}/.ssh/authorized_keys"
+    state: absent
+  when: lemmy_deploy_ssh_keys | length == 0

@@ -1,0 +1,19 @@
+---
+- name: Create the edge example directory
+  ansible.builtin.file:
+    path: "{{ lemmy_build_dir }}/edge"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+
+- name: Render the edge proxy examples
+  ansible.builtin.template:
+    src: edge/{{ item }}.j2
+    dest: "{{ lemmy_build_dir }}/edge/{{ item }}"
+    mode: "0644"
+  loop:
+    - Caddyfile
+    - nginx.conf
+  delegate_to: localhost
+  become: false

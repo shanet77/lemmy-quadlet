@@ -1,0 +1,13 @@
+table inet lemmy_egress
+delete table inet lemmy_egress
+
+table inet lemmy_egress {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		meta skuid != "{{ lemmy_user }}" accept
+		ct state established,related accept
+		ip daddr {{ lemmy_dns_resolver }} meta l4proto { tcp, udp } th dport 53 accept
+		ip daddr { {{ (lemmy_egress_block_v4_builtin + lemmy_egress_block_v4) | join(', ') }} } counter reject
+		ip6 daddr { {{ (lemmy_egress_block_v6_builtin + lemmy_egress_block_v6) | join(', ') }} } counter reject
+	}
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Block the {{ lemmy_user }} user from reaching private and host-local addresses
+After=network-pre.target
+Before=systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/lemmy-egress.nft
+ExecStop=/usr/sbin/nft delete table inet lemmy_egress
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,22 @@
+[Unit]
+Description=Lemmy UI
+Requires=lemmy.service
+After=lemmy.service
+
+[Container]
+Image={{ lemmy_ui_image }}
+ContainerName=lemmy-ui
+Network=lemmy-internal.network
+NetworkAlias=lemmy-ui
+Environment=LEMMY_UI_BACKEND_INTERNAL=http://lemmy:8536
+Environment=LEMMY_UI_BACKEND=https://{{ lemmy_domain }}
+Environment=LEMMY_UI_HTTPS=true
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

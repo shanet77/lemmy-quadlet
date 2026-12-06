@@ -1,0 +1,96 @@
+---
+argument_specs:
+  host:
+    short_description: Prepare the host as root
+    options: &lemmy_options
+      lemmy_domain:
+        type: str
+        description: Public hostname of the instance. It can't be changed after federation starts.
+      lemmy_site_name:
+        type: str
+        description: Initial site name, up to 20 characters.
+      lemmy_admin_user:
+        type: str
+        description: Username of the first admin account.
+      lemmy_user:
+        type: str
+        description: Unix user that owns the containers.
+      lemmy_proxy_mode:
+        type: str
+        choices: [socket, port]
+        description: How the edge reverse proxy reaches Lemmy.
+      lemmy_socket_dir:
+        type: path
+        description: Socket mode, directory that holds proxy.sock.
+      lemmy_http_bind:
+        type: str
+        description: Port mode, host address and port to publish on.
+      lemmy_dns_resolver:
+        type: str
+        description: IPv4 resolver the lemmy user may reach on port 53.
+      lemmy_egress_block_v4:
+        type: list
+        elements: str
+        description: Extra IPv4 addresses or CIDRs to block.
+      lemmy_egress_block_v6:
+        type: list
+        elements: str
+        description: Extra IPv6 addresses or CIDRs to block.
+      lemmy_deploy_ssh_keys:
+        type: list
+        elements: str
+        description: Public keys allowed to SSH in as the lemmy user to run playbooks/deploy.yml.
+      lemmy_backup_keep:
+        type: int
+        description: Number of backups to keep, 0 keeps all.
+      lemmy_version:
+        type: str
+        description: Tag used for both the lemmy and lemmy-ui images.
+      lemmy_image:
+        type: str
+        description: Backend image.
+      lemmy_ui_image:
+        type: str
+        description: UI image.
+      lemmy_pictrs_image:
+        type: str
+        description: pict-rs image.
+      lemmy_postgres_image:
+        type: str
+        description: PostgreSQL image.
+      lemmy_caddy_image:
+        type: str
+        description: Internal proxy image.
+      lemmy_build_dir:
+        type: path
+        description: Where rendered files and edge proxy examples are written on the controller.
+      lemmy_allow_example_domain:
+        type: bool
+        description: Allow lemmy.example.com, for CI.
+      lemmy_restore_from:
+        type: str
+        description: Backup folder name to restore.
+      lemmy_uninstall_confirm:
+        type: str
+        description: Must equal lemmy_domain for the uninstall to run.
+  app:
+    short_description: Install and start the containers as the lemmy user
+    options: *lemmy_options
+  verify:
+    short_description: Wait until the deployed version is live
+    options: *lemmy_options
+  backup:
+    short_description: Back up the database and pict-rs volume
+    options: *lemmy_options
+  restore:
+    short_description: Restore a backup
+    options: *lemmy_options
+  egress_test:
+    short_description: Check the egress firewall from both podman networks
+    options: *lemmy_options
+  uninstall:
+    short_description: Remove Lemmy and its user
+    options: *lemmy_options
+  render:
+    short_description: Render every template on the controller
+    options: *lemmy_options

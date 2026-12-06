@@ -1,0 +1,40 @@
+---
+- name: Validate settings
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Create the build directories
+  ansible.builtin.file:
+    path: "{{ lemmy_build_dir }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - quadlet
+    - proxy
+    - root
+
+- name: Render the quadlet units
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "{{ lemmy_build_dir }}/quadlet/{{ item | basename | regex_replace('\\.j2$', '') }}"
+    mode: "0644"
+  loop: "{{ lemmy_quadlet_templates }}"
+  loop_control:
+    label: "{{ item | basename }}"
+
+- name: Render the internal proxy config
+  ansible.builtin.template:
+    src: proxy/Caddyfile.j2
+    dest: "{{ lemmy_build_dir }}/proxy/Caddyfile"
+    mode: "0644"
+
+- name: Render the egress firewall
+  ansible.builtin.template:
+    src: root/{{ item }}.j2
+    dest: "{{ lemmy_build_dir }}/root/{{ item }}"
+    mode: "0644"
+  loop:
+    - lemmy-egress.nft
+    - lemmy-egress.service
+
+- name: Write the edge proxy examples
+  ansible.builtin.import_tasks: edge_examples.yml

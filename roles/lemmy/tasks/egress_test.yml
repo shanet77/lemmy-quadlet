@@ -1,0 +1,56 @@
+---
+- name: Validate settings
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Probe both podman networks
+  environment: "{{ lemmy_user_env }}"
+  block:
+    - name: Add probes for the extra blocked addresses
+      ansible.builtin.set_fact:
+        lemmy_egress_extra_probes: >-
+          {{ lemmy_egress_extra_probes | default([])
+             + [{'network': 'lemmy-egress', 'name': 'extra', 'host': item.0, 'port': item.1, 'open': false}] }}
+      loop: "{{ lemmy_egress_block_v4 | reject('search', '/') | product([443, 22]) | list }}"
+
+    - name: Try each connection from inside a container
+      ansible.builtin.command:
+        argv:
+          - podman
+          - run
+          - --rm
+          - --network
+          - "{{ item.network }}"
+          - "{{ lemmy_caddy_image }}"
+          - nc
+          - -z
+          - -w
+          - "3"
+          - "{{ item.host }}"
+          - "{{ item.port }}"
+      loop: "{{ lemmy_egress_probes + lemmy_egress_extra_probes | default([]) }}"
+      loop_control:
+        label: "{{ item.network }} {{ item.name }} {{ item.host }}:{{ item.port }}"
+      register: lemmy_egress_results
+      changed_when: false
+      failed_when: false
+
+    - name: Check each connection was allowed or blocked as expected
+      ansible.builtin.assert:
+        that: (item.rc == 0) == item.item.open
+        success_msg: "{{ item.item.host }}:{{ item.item.port }} is {{ 'open' if item.item.open else 'closed' }}, as expected"
+        fail_msg: "{{ item.item.host }}:{{ item.item.port }} should be {{ 'open' if item.item.open else 'closed' }}"
+      loop: "{{ lemmy_egress_results.results }}"
+      loop_control:
+        label: "{{ item.item.network }} {{ item.item.name }} {{ item.item.host }}:{{ item.item.port }}"
+  always:
+    - name: Read the firewall counters
+      ansible.builtin.command:
+        cmd: nft list table inet lemmy_egress
+      become: true
+      become_user: root
+      register: lemmy_egress_table
+      changed_when: false
+
+    - name: Show the firewall counters
+      ansible.builtin.debug:
+        msg: "{{ lemmy_egress_table.stdout_lines | select('search', 'counter') | map('trim') | list }}"

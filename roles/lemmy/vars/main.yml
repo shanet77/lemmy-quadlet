@@ -1,0 +1,53 @@
+---
+lemmy_services:
+  - lemmy-postgres
+  - lemmy-pictrs
+  - lemmy
+  - lemmy-ui
+  - lemmy-proxy
+
+lemmy_images:
+  - "{{ lemmy_postgres_image }}"
+  - "{{ lemmy_pictrs_image }}"
+  - "{{ lemmy_image }}"
+  - "{{ lemmy_ui_image }}"
+  - "{{ lemmy_caddy_image }}"
+
+lemmy_secret_names:
+  - lemmy-db-password
+  - lemmy-pictrs-key
+  - lemmy-admin-password
+
+lemmy_egress_block_v4_builtin:
+  - 0.0.0.0/8
+  - 10.0.0.0/8
+  - 100.64.0.0/10
+  - 127.0.0.0/8
+  - 169.254.0.0/16
+  - 172.16.0.0/12
+  - 192.168.0.0/16
+
+lemmy_egress_block_v6_builtin:
+  - ::1
+  - fc00::/7
+  - fe80::/10
+
+lemmy_egress_probes:
+  - { network: lemmy-egress, name: public-https, host: example.com, port: 443, open: true }
+  - { network: lemmy-egress, name: cloud-metadata, host: 169.254.169.254, port: 80, open: false }
+  - { network: lemmy-egress, name: rfc1918-10, host: 10.0.0.1, port: 80, open: false }
+  - { network: lemmy-egress, name: rfc1918-172, host: 172.16.0.1, port: 80, open: false }
+  - { network: lemmy-egress, name: rfc1918-192, host: 192.168.1.1, port: 80, open: false }
+  - { network: lemmy-egress, name: cgnat, host: 100.100.100.100, port: 53, open: false }
+  - { network: lemmy-internal, name: public-https, host: example.com, port: 443, open: false }
+  - { network: lemmy-internal, name: public-ip, host: 1.1.1.1, port: 443, open: false }
+
+lemmy_quadlet_templates: "{{ lookup('ansible.builtin.fileglob', role_path ~ '/templates/quadlet/*.j2', wantlist=True) | sort }}"
+lemmy_unit_names: "{{ lemmy_quadlet_templates | map('basename') | map('regex_replace', '\\.j2$', '') | list }}"
+
+lemmy_app_dir: "{{ ansible_facts.user_dir }}/lemmy"
+lemmy_unit_dir: "{{ ansible_facts.user_dir }}/.config/containers/systemd"
+lemmy_backups_dir: "{{ ansible_facts.user_dir }}/backups"
+lemmy_user_env:
+  XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
+  DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/{{ ansible_facts.user_uid }}/bus

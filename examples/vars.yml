@@ -1,0 +1,12 @@
+---
+lemmy_domain: lemmy.example.com
+lemmy_site_name: My Lemmy
+lemmy_admin_user: admin
+
+lemmy_proxy_mode: socket
+lemmy_socket_dir: /srv/lemmy-socket
+
+lemmy_egress_block_v4: []
+lemmy_egress_block_v6: []
+
+lemmy_deploy_ssh_keys: []

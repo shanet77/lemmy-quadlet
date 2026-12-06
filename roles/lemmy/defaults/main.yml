@@ -1,0 +1,28 @@
+---
+lemmy_domain: "{{ inventory_hostname }}"
+lemmy_site_name: "{{ lemmy_domain }}"
+lemmy_admin_user: admin
+
+lemmy_user: lemmy
+lemmy_proxy_mode: socket
+lemmy_socket_dir: /srv/lemmy-socket
+lemmy_http_bind: 127.0.0.1:8536
+
+lemmy_dns_resolver: 127.0.0.53
+lemmy_egress_block_v4: []
+lemmy_egress_block_v6: []
+
+lemmy_deploy_ssh_keys: []
+lemmy_backup_keep: 5
+
+lemmy_version: 1.0.0-beta.3
+lemmy_image: docker.io/dessalines/lemmy:{{ lemmy_version }}
+lemmy_ui_image: docker.io/dessalines/lemmy-ui:{{ lemmy_version }}
+lemmy_pictrs_image: docker.io/asonix/pictrs:0.5.25
+lemmy_postgres_image: docker.io/library/postgres:19.0-alpine
+lemmy_caddy_image: docker.io/library/caddy:2.11-alpine
+
+lemmy_build_dir: "{{ playbook_dir | dirname }}/build/{{ inventory_hostname }}"
+lemmy_allow_example_domain: false
+lemmy_restore_from: ""
+lemmy_uninstall_confirm: ""

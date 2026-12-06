@@ -1,0 +1,28 @@
+[Unit]
+Description=Lemmy PostgreSQL
+After=network-online.target
+
+[Container]
+Image={{ lemmy_postgres_image }}
+ContainerName=lemmy-postgres
+Network=lemmy-internal.network
+NetworkAlias=postgres
+Volume=lemmy-postgres-data.volume:/var/lib/postgresql
+Environment=POSTGRES_USER=lemmy
+Environment=POSTGRES_DB=lemmy
+Secret=lemmy-db-password,type=env,target=POSTGRES_PASSWORD
+ShmSize=256m
+Exec=postgres -c shared_buffers=256MB -c effective_cache_size=1GB -c work_mem=4MB -c maintenance_work_mem=64MB -c max_connections=40 -c synchronous_commit=off -c random_page_cost=1.1
+HealthCmd=pg_isready -U lemmy -d lemmy
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=5
+Notify=healthy
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

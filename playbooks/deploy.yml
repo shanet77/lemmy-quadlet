@@ -1,0 +1,16 @@
+---
+- name: Deploy Lemmy as the service user
+  hosts: lemmy
+  become: false
+  vars:
+    ansible_user: "{{ lemmy_user }}"
+  tasks:
+    - name: Install and start the containers
+      ansible.builtin.import_role:
+        name: lemmy
+        tasks_from: app
+
+    - name: Wait until the deployed version is live
+      ansible.builtin.import_role:
+        name: lemmy
+        tasks_from: verify

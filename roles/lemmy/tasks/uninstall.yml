@@ -1,0 +1,58 @@
+---
+- name: Confirm the uninstall
+  ansible.builtin.assert:
+    that: lemmy_uninstall_confirm == lemmy_domain
+    fail_msg: >-
+      This deletes the {{ lemmy_user }} user, the database, uploaded images and backups.
+      Copy ~{{ lemmy_user }}/backups somewhere safe, then rerun with -e lemmy_uninstall_confirm={{ lemmy_domain }}
+    quiet: true
+
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ lemmy_user }}"
+    fail_key: false
+
+- name: Remove the service user and its containers
+  when: ansible_facts.getent_passwd[lemmy_user] is not none
+  block:
+    - name: Stop lingering
+      ansible.builtin.command:
+        cmd: loginctl disable-linger {{ lemmy_user }}
+        removes: /var/lib/systemd/linger/{{ lemmy_user }}
+
+    - name: Stop the service user's session
+      ansible.builtin.systemd_service:
+        name: user@{{ ansible_facts.getent_passwd[lemmy_user][1] }}.service
+        state: stopped
+
+    - name: Delete the service user and its home
+      ansible.builtin.user:
+        name: "{{ lemmy_user }}"
+        state: absent
+        remove: true
+
+- name: Look for the egress firewall unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/lemmy-egress.service
+  register: lemmy_egress_unit_file
+
+- name: Disable the egress firewall
+  ansible.builtin.systemd_service:
+    name: lemmy-egress.service
+    state: stopped
+    enabled: false
+  when: lemmy_egress_unit_file.stat.exists
+
+- name: Remove the firewall files and socket directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/lemmy-egress.service
+    - /etc/lemmy-egress.nft
+    - "{{ lemmy_socket_dir }}"
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true

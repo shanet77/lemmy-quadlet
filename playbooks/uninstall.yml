@@ -1,0 +1,9 @@
+---
+- name: Uninstall Lemmy
+  hosts: lemmy
+  become: true
+  tasks:
+    - name: Remove the service user, containers and firewall
+      ansible.builtin.import_role:
+        name: lemmy
+        tasks_from: uninstall

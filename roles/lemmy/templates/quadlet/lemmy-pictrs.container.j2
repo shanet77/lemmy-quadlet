@@ -1,0 +1,24 @@
+[Unit]
+Description=Lemmy pict-rs
+After=network-online.target
+
+[Container]
+Image={{ lemmy_pictrs_image }}
+ContainerName=lemmy-pictrs
+Network=lemmy-internal.network
+NetworkAlias=pictrs
+User=991:991
+Volume=lemmy-pictrs-data.volume:/mnt
+Secret=lemmy-pictrs-key,type=env,target=PICTRS__SERVER__API_KEY
+Environment=PICTRS__MEDIA__MAX_FILE_SIZE=10
+Environment=PICTRS__MEDIA__VIDEO__ENABLE=false
+ReadOnly=true
+Tmpfs=/tmp:rw,size=256m
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

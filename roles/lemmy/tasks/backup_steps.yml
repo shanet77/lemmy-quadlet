@@ -1,0 +1,81 @@
+---
+- name: Inspect the containers to back up
+  containers.podman.podman_container_info:
+  register: lemmy_backup_containers
+
+- name: Back up the database and images
+  when: lemmy_backup_containers.containers | selectattr('Name', 'equalto', 'lemmy-postgres') | list | length > 0
+  block:
+    - name: Pick the backup directory
+      ansible.builtin.set_fact:
+        lemmy_backup_dir: "{{ lemmy_backups_dir }}/{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"
+
+    - name: Create the backup directory
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - "{{ lemmy_backups_dir }}"
+        - "{{ lemmy_backup_dir }}"
+
+    - name: Record the running images
+      ansible.builtin.copy:
+        content: |
+          {% for container in lemmy_backup_containers.containers if container.Name in ['lemmy', 'lemmy-ui'] %}
+          {{ container.ImageName }} {{ container.Image }}
+          {% endfor %}
+        dest: "{{ lemmy_backup_dir }}/images.txt"
+        mode: "0600"
+
+    - name: Dump the database inside the container
+      ansible.builtin.command:
+        argv: [podman, exec, lemmy-postgres, pg_dump, -U, lemmy, -d, lemmy, -Fc, -f, /tmp/lemmy.dump]
+      changed_when: true
+
+    - name: Copy the dump out of the container
+      ansible.builtin.command:
+        argv: [podman, cp, lemmy-postgres:/tmp/lemmy.dump, "{{ lemmy_backup_dir }}/lemmy.dump"]
+      changed_when: true
+
+    - name: Remove the dump from the container
+      ansible.builtin.command:
+        argv: [podman, exec, lemmy-postgres, rm, -f, /tmp/lemmy.dump]
+      changed_when: true
+
+    - name: Export the pict-rs volume
+      block:
+        - name: Stop pict-rs
+          ansible.builtin.systemd_service:
+            name: lemmy-pictrs.service
+            scope: user
+            state: stopped
+
+        - name: Export the volume
+          ansible.builtin.command:
+            argv: [podman, volume, export, --output, "{{ lemmy_backup_dir }}/pictrs-data.tar", lemmy-pictrs-data]
+          changed_when: true
+      always:
+        - name: Start the stack again
+          ansible.builtin.systemd_service:
+            name: lemmy-proxy.service
+            scope: user
+            state: started
+
+    - name: Find old backups
+      ansible.builtin.find:
+        paths: "{{ lemmy_backups_dir }}"
+        patterns: 20*Z
+        file_type: directory
+      register: lemmy_old_backups
+
+    - name: Prune old backups
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ (lemmy_old_backups.files | map(attribute='path') | sort(reverse=true))[lemmy_backup_keep | int :] }}"
+      when: lemmy_backup_keep | int > 0
+
+    - name: Show the backup location
+      ansible.builtin.debug:
+        msg: Backup written to {{ lemmy_backup_dir }}

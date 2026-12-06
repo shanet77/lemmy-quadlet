@@ -1,0 +1,19 @@
+{
+  hostname: "{{ lemmy_domain }}"
+  bind: "0.0.0.0"
+  port: 8536
+  tls_enabled: true
+  database: {
+    connection: "postgres://lemmy:{{ lemmy_secrets['lemmy-db-password'] }}@postgres:5432/lemmy"
+    pool_size: 10
+  }
+  pictrs: {
+    url: "http://pictrs:8080/"
+    api_key: "{{ lemmy_secrets['lemmy-pictrs-key'] }}"
+  }
+  setup: {
+    admin_username: "{{ lemmy_admin_user }}"
+    admin_password: "{{ lemmy_secrets['lemmy-admin-password'] }}"
+    site_name: "{{ lemmy_site_name }}"
+  }
+}

@@ -1,0 +1,17 @@
+---
+- name: Wait for the new backend version to be live
+  ansible.builtin.uri:
+    url: https://{{ lemmy_domain }}/nodeinfo/2.1
+    return_content: true
+  register: lemmy_nodeinfo
+  until: lemmy_nodeinfo.json.software.version | default('') == lemmy_image.split(':') | last
+  retries: 18
+  delay: 10
+  delegate_to: localhost
+  become: false
+
+- name: Check the UI responds
+  ansible.builtin.uri:
+    url: https://{{ lemmy_domain }}/
+  delegate_to: localhost
+  become: false

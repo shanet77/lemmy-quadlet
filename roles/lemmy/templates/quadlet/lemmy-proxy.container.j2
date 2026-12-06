@@ -1,0 +1,27 @@
+[Unit]
+Description=Lemmy internal proxy
+Requires=lemmy.service lemmy-ui.service
+After=lemmy.service lemmy-ui.service
+
+[Container]
+Image={{ lemmy_caddy_image }}
+ContainerName=lemmy-proxy
+Network=lemmy-internal.network
+{% if lemmy_proxy_mode == 'socket' %}
+Volume={{ lemmy_socket_dir }}:/sock:z
+{% else %}
+Network=lemmy-egress.network
+PublishPort={{ lemmy_http_bind }}:8080
+{% endif %}
+Volume=%h/lemmy/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+ReadOnly=true
+Tmpfs=/data
+Tmpfs=/config
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
